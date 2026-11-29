@@ -16,6 +16,7 @@ import { startCall } from "./calls.js";
 import { flairAvatar, flairName, ribbonsHtml } from "./identity.js";   // U2-identity
 import { isChannel, isChannelAdmin, chanMark, channelInfo, leaveChannel, fetchChannel, channelCached, subsText, channelWebLink, renderDiscover, renderChannelRoute, newChannelModal } from "./channels.js";
 import { tideMapButton, tideMapMain } from "./u3social.js";   // U3-social: Tide Map
+import { landfallPreview } from "./landfall.js";   // U4-events
 
 // ------------------------------------------------------------------ helpers
 const isGroup = (c) => c.type === "group";
@@ -39,6 +40,8 @@ function chatAvatar(c, size = "") {
   return a;
 }
 const isRequest = (c) => c.status === "request" && c.createdBy !== myId();
+/** Last-message text for previews (U4-events: a Landfall shows "📅 <title>", not its whole plain-text card). */
+const pvText = (l) => (l?.type === "landfall" ? landfallPreview(l.text) : l?.text || "");
 const LREAD = "sonar_localread";
 let localRead = {};
 try { localRead = JSON.parse(localStorage.getItem(LREAD) || "{}"); } catch {}
@@ -130,6 +133,7 @@ export function initChats() {
     if (ev.chat === state.openChat) loadMessages(ev.chat);
     loadChatsSoon();
   }));
+  offs.push(onLine("msg_update", (ev) => { if (ev.chat && ev.chat === state.openChat) loadMessages(ev.chat); }));   // U4-events: a Landfall card changed
   offs.push(on("line", () => schedule()));
   offs.push(on("settings", () => { emit("chats"); updateUnread(); }));
 }
@@ -175,7 +179,7 @@ function maybeNotify(c) {
   const mode = getS("notifications.preview");
   const from = names(c)(l.senderId);
   const title = isGroup(c) || isChannel(c) ? chatTitle(c) : from;
-  const body = isChannel(c) ? (mode === "Hidden" || mode === "Sender" ? "New post" : l.text || "New post") : mode === "Hidden" ? "New message" : mode === "Sender" ? (isGroup(c) ? `${from} sent a message` : "Sent you a message") : `${isGroup(c) ? from + ": " : ""}${plainRich(l.text) || "New message"}`;   // U2-custom
+  const body = isChannel(c) ? (mode === "Hidden" || mode === "Sender" ? "New post" : l.text || "New post") : mode === "Hidden" ? "New message" : mode === "Sender" ? (isGroup(c) ? `${from} sent a message` : "Sent you a message") : `${isGroup(c) ? from + ": " : ""}${plainRich(pvText(l)) || "New message"}`;   // U2-custom
   if (document.hidden || !document.hasFocus()) notify(title, body, { tag: "chat-" + c.id, kind: "message", onclick: () => (location.hash = `#/chat/${enc(c.id)}`) });
   if (!document.hidden) pingSound();
 }
@@ -237,7 +241,7 @@ function chatRow(c) {
   const showPv = getS("chat.showPreviews") !== false;
   const ch = isChannel(c);
   const pv = typing.length ? h("span", { class: "pv typing" }, isGroup(c) ? `${names(c)(typing[0])} is typing…` : "typing…")
-    : h("span", { class: "pv" }, !l ? (isRequest(c) ? "Wants to message you" : "No messages yet") : !showPv ? (unread ? "New message" : "") : `${l.senderId === myId() ? "You: " : ch ? "" : isGroup(c) ? names(c)(l.senderId).split(" ")[0] + ": " : ""}${plainRich(l.text || "")}`);   // U2-custom: no raw markers
+    : h("span", { class: "pv" }, !l ? (isRequest(c) ? "Wants to message you" : "No messages yet") : !showPv ? (unread ? "New message" : "") : `${l.senderId === myId() ? "You: " : ch ? "" : isGroup(c) ? names(c)(l.senderId).split(" ")[0] + ": " : ""}${plainRich(pvText(l))}`);   // U2-custom: no raw markers
   const count = h("span", { class: "count" + (isMuted(c.id) ? " muted" : ""), hidden: !unread });
   if (unread) { count.textContent = "•"; unreadCount(c).then((n) => { count.textContent = n > 99 ? "99+" : String(n); }); }
   const u = !isGroup(c) && !ch ? memberUser(c, others(c)[0]) : null;
@@ -394,7 +398,7 @@ async function sendBody(chatId, body, optimistic = true) {
   const id = body.id || (body.id = newId());
   if (optimistic) {
     b.byId.set(id, { id, chatId, senderId: myId(), type: body.type || "text", text: body.text || "", media: body.media || null, replyTo: body.replyTo || null,
-      createdAt: Date.now(), reactions: {}, x: Object.fromEntries(["silent", "fwd", "sticker", "file", "album", "poll", "link", "quote", "whisper"].filter((k) => body[k]).map((k) => [k, body[k]])), gif: body.gif || null, _pending: true });
+      createdAt: Date.now(), reactions: {}, x: Object.fromEntries(["silent", "fwd", "sticker", "file", "album", "poll", "link", "quote", "whisper", "landfall"].filter((k) => body[k]).map((k) => [k, body[k]])), gif: body.gif || null, _pending: true });
     emit("chat:" + chatId, { msgs: true, mine: true });
   }
   try {
@@ -429,6 +433,7 @@ async function forwardModal(m) {
         const body = { type: m.type, text: m.text || "", fwd: true };
         if (m.gif) body.gif = m.gif; if (m.postRef) body.postRef = m.postRef;
         for (const k of ["sticker", "file", "poll", "link"]) if (m.x?.[k]) body[k] = k === "poll" ? { q: m.x.poll.q, options: m.x.poll.options, multi: m.x.poll.multi, anon: m.x.poll.anon } : m.x[k];
+        if (m.type === "landfall" && m.x?.landfall) { const L = m.x.landfall; body.text = ""; body.landfall = { title: L.title, start: L.start, end: L.end, allDay: L.allDay, date: L.date, endDate: L.endDate, place: L.place, note: L.note, remind: L.remind, tz: L.tz }; }   // U4-events: a fresh copy of the plan
         const reup = async (md) => {
           if (!md) return md;
           if (md.key.startsWith(`u/${myId()}/`) && md.key.split("/")[3] === id) return md;
@@ -695,7 +700,7 @@ async function renderConversation(el, id) {
       if (d !== day) { day = d; kids.push(h("div", { class: "day", role: "separator" }, dayLabel(m.createdAt))); }
       const run = runInfo(ms, i);
       const seen = m.senderId === myId() ? ctx.seenBy(m) : false;
-      const sig = [m.updatedAt, m.editedAt, m.deleted, JSON.stringify(m.reactions || {}), JSON.stringify(m.x?.poll?.votes || m.x?.poll?.tally || ""), run.first, run.last, seen, state.starred.has(m.id), m._pending, m._failed, query, Object.keys(m.openedBy || {}).length, m.gone, ctx.members.size].join("|");
+      const sig = [m.updatedAt, m.editedAt, m.deleted, JSON.stringify(m.reactions || {}), JSON.stringify(m.x?.poll?.votes || m.x?.poll?.tally || ""), JSON.stringify(m.x?.landfall || ""), run.first, run.last, seen, state.starred.has(m.id), m._pending, m._failed, query, Object.keys(m.openedBy || {}).length, m.gone, ctx.members.size].join("|");
       const hit = cache.get(m.id);
       if (hit && hit.sig === sig && !force) kids.push(hit.el);
       else { const e2 = renderMessage(m, ctx, run); cache.set(m.id, { sig, el: e2 }); kids.push(e2); }

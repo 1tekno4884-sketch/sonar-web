@@ -7,6 +7,7 @@ import { RIPPLE_WEB_URL } from "../config.js";
 import { richText } from "./custom.js";   // U2-custom: Tidewrite rich text
 import { flairAvatar, flairName, ribbonsHtml, hasOwnerBubble } from "./identity.js";   // U2-identity
 import { u3Content } from "./u3social.js";   // U3-social: Whisper + Lantern
+import { landfallCard } from "./landfall.js";   // U4-events: Landfall plan cards
 
 const GAMES = { ttt: "Tic-tac-toe", c4: "Connect four", word: "Word guess", rps: "Rock paper scissors", trivia: "Trivia duel" };
 const HIDE_TEXT = { sticker: true, poll: true, game: true, ping: true, call: true };
@@ -98,6 +99,7 @@ function content(m, ctx) {
   const out = [];
   if (m.deleted) return [h("div", { class: "txt" }, "This message was deleted")];
   const u3 = u3Content(m, ctx); if (u3) return u3;   // U3-social: Whisper (hold to read) / Lantern card
+  if (m.type === "landfall" && x.landfall) return [landfallCard(m, ctx)];   // U4-events: the card replaces the plain-text fallback
   if (x.mediaCleared || m.gone) out.push(h("div", { class: "meta", style: "color:inherit;opacity:.75" }, m.gone ? "🌊 Opened" : "Media expired"));
   const t = m.type;
   if ((t === "snap" || x.viewOnce) && !m.gone) {
@@ -165,6 +167,7 @@ export function renderMessage(m, ctx, run = { first: true, last: true }) {
   const parts = content(m, ctx);
   const bare = !m.deleted && ((m.type === "sticker" && !m.text?.trim()) || parts.big || (["photo", "video", "gif"].includes(m.type) && !m.text && !m.replyTo && !x.fwd));
   const bubble = h("div", { class: "bubble" + (m.deleted ? " deleted" : "") + (parts.big ? " big-emoji" : "") + (m.type === "sticker" || parts.big ? " bare" : "") });
+  if (m.type === "landfall" && x.landfall && !m.deleted) bubble.classList.add("lf-bubble");   // U4-events
   if (hasOwnerBubble(ctx.members.get(m.senderId))) bubble.classList.add("owner-bubble");   // U2-identity: sender's flair.ownerBubble (memberUsers)
   if (x.fwd) bubble.append(h("div", { class: "fwd" }, icon("forward"), "Forwarded"));
   if (m.replyTo?.id) {

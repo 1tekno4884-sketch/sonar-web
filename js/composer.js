@@ -8,6 +8,7 @@ import { getS, draft, setDraft } from "./settings.js";
 import { emojiPicker } from "./emoji.js";
 import { prepareImage, videoMeta, webmToOgg } from "./media.js";
 import { composerItems } from "./u3social.js";   // U3-social: Whisper / Lantern (beta)
+import { landfallMenuItem } from "./landfall.js";   // U4-events: Landfall
 
 const MAX_TRAY = 10;
 
@@ -30,7 +31,7 @@ export function createComposer(chat0, hooks) {
   emojiBtn.setAttribute("data-emoji-toggle", "");
   const silentChip = h("button", { class: "chip on", type: "button", hidden: true, "aria-label": "Sending silently — click to turn off", onclick: () => setSilent(false) }, icon("bellOff"), "Silent");
   const bar = h("div", { class: "bar" },
-    iconBtn("plus", "More: poll, schedule, silent, ping", (e) => plusMenu(e.currentTarget)),
+    iconBtn("plus", "More: poll, plan, schedule, silent, ping", (e) => plusMenu(e.currentTarget)),
     iconBtn("attach", "Attach photos, videos or files", () => fileInp.click()),
     emojiBtn, ta, sendBtn);
   const el = h("div", { class: "composer" }, ctxBar, mentionsEl, lpBar, trayEl, trayOpts, h("div", { class: "row", style: "gap:6px;padding:0 0 4px" }, silentChip), bar, fileInp);
@@ -88,6 +89,7 @@ export function createComposer(chat0, hooks) {
   function plusMenu(anchor) {
     menu(anchor, [
       { label: "Create a poll", icon: "poll", onclick: pollModal },
+      landfallMenuItem(chat(), (body) => hooks.send({ ...body, ...(silent ? { silent: true } : {}) })),   // U4-events: "Plan something"
       { label: "Schedule a message", icon: "clock", onclick: scheduleModal },
       { label: silent ? "Send with notification" : "Send silently", icon: silent ? "bell" : "bellOff", onclick: () => setSilent(!silent) },
       isChannel ? null : { label: "Send a sonar ping", icon: "ping", onclick: () => hooks.send({ type: "ping", text: "📡 Ping" }).catch(() => {}) },
