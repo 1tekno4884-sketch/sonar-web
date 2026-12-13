@@ -22,11 +22,15 @@ export function notify(title, body, { tag, kind = "message", onclick, icon = "ic
   if (kind === "message" && !prefs.messages) return null;
   if (kind === "call" && !prefs.calls) return null;
   if (getS("notifications.pauseAll")) return null;
+  const o = { body, tag, icon, badge: icon, requireInteraction, silent: kind === "message" ? !prefs.sound : false, data: { url: location.href } };
+  // iPhone home-screen apps (and Android Chrome) only show notifications through the service worker
+  const viaSw = () => navigator.serviceWorker?.ready.then((r) => r.showNotification(title, o)).catch(() => {});
+  if (/iPhone|iPad|iPod|Android/.test(navigator.userAgent) && navigator.serviceWorker?.controller) { viaSw(); return null; }
   try {
-    const n = new Notification(title, { body, tag, icon, badge: icon, requireInteraction, silent: kind === "message" ? !prefs.sound : false });
+    const n = new Notification(title, o);
     n.onclick = () => { window.focus(); onclick?.(); n.close(); };
     return n;
-  } catch { return null; }
+  } catch { viaSw(); return null; }
 }
 
 // ------------------------------------------------------------------ title + favicon badge
@@ -107,3 +111,6 @@ export function startDialtone() {
   once(); ringTimer = setInterval(once, 3000);
   return stopRingtone;
 }
+
+// a tap on a service-worker notification focuses the app and opens the chat it was about
+navigator.serviceWorker?.addEventListener("message", (e) => { if (e.data?.type === "open" && typeof e.data.url === "string") { try { const u = new URL(e.data.url); if (u.origin === location.origin && u.hash) location.hash = u.hash; } catch {} } });

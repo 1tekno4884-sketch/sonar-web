@@ -1,5 +1,6 @@
 // Logged-out landing page + sign in / sign up / recovery — the same flows and client-side password hashing as
 // Ripple's web viewer (a Sonar account IS a Ripple account).
+import { isIOS, isStandalone, showInstallSheet } from "./pwa.js";   // home-screen app
 import { api, post, passwordHash, setToken } from "./api.js";
 import { h, icon, mark, modal, closeModal, toast, errText } from "./dom.js";
 import { RIPPLE_WEB_URL, SONAR_APK_URL, STUDIO_URL } from "../config.js";
@@ -137,7 +138,8 @@ export function renderLanding(pendingNote) {
           h("p", { class: "lead" }, "Sonar is the chat companion to Ripple — your Ripple chats, groups and follows, plus voice and video calls. On Android and right here in your browser."),
           h("div", { class: "cta" },
             h("button", { onclick: () => signInModal() }, "Sign in with Ripple"),
-            h("a", { class: "button", href: SONAR_APK_URL, rel: "noopener", target: "_blank" }, "Get the Android app"))),
+            isIOS && !isStandalone() ? h("button", { class: "tonal", onclick: () => showInstallSheet() }, "Add to iPhone Home Screen")   // home-screen app
+              : isStandalone() ? null : h("a", { class: "button", href: SONAR_APK_URL, rel: "noopener", target: "_blank" }, "Get the Android app"))),
         h("div", { class: "art", "aria-hidden": "true" }, h("span", { class: "ring" }), h("span", { class: "ring" }), h("span", { class: "ring" }), mark("mark"))),
       h("section", { class: "features", "aria-label": "What Sonar does" },
         FEATURES.map(([ic, t, d]) => h("div", { class: "card" }, icon(ic), h("h3", {}, t), h("p", {}, d))))),

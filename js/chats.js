@@ -209,7 +209,7 @@ function visibleChats() {
     if (q) return chatTitle(c).toLowerCase().includes(q);
     if (filter === "requests") return isRequest(c);
     if (filter === "archived") return !!p.archived;
-    if (isRequest(c) || p.archived) return false;
+    if ((isRequest(c) && !state.family?.managed) || p.archived) return false;   // Family mode: everyone in the list is allowed, so no separate requests
     if (filter === "unread") return isUnread(c);
     if (filter === "groups") return isGroup(c);
     if (filter === "channels") return isChannel(c);
@@ -297,7 +297,8 @@ function renderList(el) {
   const paint = () => {
     const reqs = [...state.chats.values()].filter(isRequest).length;
     const arch = [...state.chats.values()].filter((c) => chatPref(c.id).archived).length;
-    chips.replaceChildren(...[["all", "All"], ["unread", "Unread"], ["groups", "Groups"], ["channels", "Channels"], ["requests", `Requests${reqs ? ` (${reqs})` : ""}`], ...(arch || filter === "archived" ? [["archived", "Archived"]] : [])]
+    const fam = state.family?.managed ? state.family : null;   // Family mode: a simpler list (no channels / requests)
+    chips.replaceChildren(...[["all", "All"], ["unread", "Unread"], ...(fam && fam.features?.groups === false ? [] : [["groups", "Groups"]]), ...(fam ? [] : [["channels", "Channels"], ["requests", `Requests${reqs ? ` (${reqs})` : ""}`]]), ...(arch || filter === "archived" ? [["archived", "Archived"]] : [])]
       .map(([id, label]) => h("button", { class: "chip" + (filter === id ? " on" : ""), "aria-pressed": String(filter === id), onclick: () => { filter = id; paint(); } }, label)));
     if (!state.chatsLoaded) { body.replaceChildren(h("div", { class: "empty" }, "Loading chats…")); return; }
     const list = visibleChats();
@@ -305,15 +306,16 @@ function renderList(el) {
       h("span", { class: "avatar", "aria-hidden": "true" }, icon("megaphone")),
       h("div", { class: "body" }, h("div", { class: "l1" }, h("span", { class: "name" }, "Discover channels")), h("div", { class: "l2" }, h("span", { class: "pv" }, "Find channels to follow, or start your own")))) : null;
     body.replaceChildren(discover, list.length ? h("div", { class: "rows", role: "list" }, list.map((c) => h("div", { role: "listitem" }, chatRow(c))))
-      : h("div", { class: "empty" }, listQuery ? "No chats match" : filter === "channels" ? "You haven't subscribed to any channels yet." : filter === "requests" ? "No message requests" : filter === "unread" ? "You're all caught up" : filter === "archived" ? "Nothing archived" : "No chats yet — find someone in People and say hi 👋"));
+      : h("div", { class: "empty" }, listQuery ? "No chats match" : filter === "channels" ? "You haven't subscribed to any channels yet." : filter === "requests" ? "No message requests" : filter === "unread" ? "You're all caught up" : filter === "archived" ? "Nothing archived" : (state.family?.managed ? "No chats yet — open Contacts to message someone 👋" : "No chats yet — find someone in People and say hi 👋")));
     lineNote.hidden = state.lineUp || !state.chatsLoaded;
   };
   el.append(
     h("div", { class: "pane-head" }, h("h1", {}, "Chats"),
+      ...(state.family?.managed ? [iconBtn("plus", "New chat", () => (location.hash = "#/family"))] : [   // Family mode: new chats start from Contacts
       iconBtn("search", "Search everything (Ctrl+K)", () => import("./app.js").then((m) => m.openSearch())),
       iconBtn("megaphone", "Discover channels", () => (location.hash = "#/channels")),
       tideMapButton(),   // U3-social: Tide Map (only when the beta is on)
-      iconBtn("plus", "New chat", (e) => newChatMenu(e.currentTarget))),
+      iconBtn("plus", "New chat", (e) => newChatMenu(e.currentTarget))])),
     h("div", { class: "searchbox" }, icon("search"), search),
     h("div", { style: "padding:0 14px" }, chips), notifBanner, lineNote, body);
   paintBanner(); paint();
@@ -719,6 +721,8 @@ async function renderConversation(el, id) {
     else if (ms.length > lastCount) jumpBtn.hidden = false;
     lastCount = ms.length;
     paintPins();
+    // Family mode: everyone who can reach a managed account is allowed by the manager, so requests open straight away
+    if (isRequest(c) && state.family?.managed && !c._famAccept) { c._famAccept = true; patch(`/v1/chats/${enc(id)}`, { status: "active" }).then(() => loadChatMeta(id)).then(() => { loadChats(); paint(); }).catch(() => {}); }
     // requests: accept / delete
     if (isRequest(c)) {
       reqBar.hidden = false; composer.el.hidden = true;

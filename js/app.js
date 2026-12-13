@@ -14,8 +14,10 @@ import { settingsTab } from "./settingsui.js";
 import { callsTab, initCalls, stopCalls, joinByCode } from "./calls.js";
 import { initReports } from "./u4report.js";   // U4-fixes: unified reports + review queue (moderators)
 import { API } from "./api.js";
+import { familyTab, loadFamily, initFamily, stopFamily, joinRoute, isManaged } from "./family.js";   // Family mode (web)
+import { initPwa } from "./pwa.js";   // home-screen app: install sheet, update prompt, keyboard
 
-const TABS = { chats: chatsTab, calls: callsTab, people: peopleTab, settings: settingsTab };
+const TABS = { chats: chatsTab, calls: callsTab, people: peopleTab, settings: settingsTab, family: familyTab };
 let currentTab = null, mainCleanup = null, booted = false;
 
 // ------------------------------------------------------------------ routing
@@ -28,6 +30,7 @@ function tabOf(name) {
   if (name === "u") return "people";
   if (name === "call" || name === "calls") return "calls";
   if (name === "invite" || name === "channel" || name === "channels") return "chats";
+  if (name === "contacts" || (isManaged() && name === "people")) return "family";   // Family mode: no people search
   return TABS[name] ? name : "chats";
 }
 
@@ -37,6 +40,7 @@ async function route() {
   const { name, args } = parse();
   if (name === "call" && args[0]) { const code = args[0]; history.replaceState(null, "", "#/calls"); joinByCode(code); return route(); }
   if (name === "invite" && args[0]) { const code = args[0]; history.replaceState(null, "", "#/chats"); inviteModal(code); return route(); }
+  if (name === "family" && args[0] === "join") { const kind = args[1]; history.replaceState(null, "", "#/chats"); joinRoute(kind); return route(); }
   const tab = tabOf(name);
   const t = TABS[tab];
   if (!ui.app || !document.body.contains(ui.app)) { buildShell(); currentTab = null; }
@@ -50,7 +54,7 @@ async function route() {
   const isChannelRoute = name === "channels" || name === "channel" || name === "map";   // U3-social: #/map (Tide Map) also lives in the Chats tab
   // channels live in the Chats tab: its main pane gets [":channels"] or [":channel", id] (chat ids never start with ":")
   const detailArgs = isChannelRoute ? [":" + name, ...args] : name === "chat" || name === "u" ? args : name === tab ? args : [];
-  const isDetail = (name === "chat" && args[0]) || (name === "u" && args[0]) || ((name === "settings" || name === "calls") && args[0]) || isChannelRoute;
+  const isDetail = (name === "chat" && args[0]) || (name === "u" && args[0]) || ((name === "settings" || name === "calls" || name === "family") && args[0]) || isChannelRoute;
   try { mainCleanup?.(); } catch {}
   mainCleanup = null;
   ui.main.replaceChildren();
@@ -67,6 +71,7 @@ function renderLoggedOut() {
   if (name === "call" && args[0]) { sessionStorage.setItem("sonar_after_login", location.hash); note = "Sign in to join this call."; }
   else if (name === "invite" && args[0]) { sessionStorage.setItem("sonar_after_login", location.hash); note = "Sign in to see this group invite."; }
   else if (name === "channel" && args[0]) { sessionStorage.setItem("sonar_after_login", location.hash); note = "Sign in to see this channel."; }
+  else if (name === "family" && args[0] === "join") { sessionStorage.setItem("sonar_after_login", location.hash); note = "Sign in or create an account, then tap Join to join the family."; }
   else if (name && name !== "") sessionStorage.setItem("sonar_after_login", location.hash);
   ui.app = null; currentTab = null;
   renderLanding(note);
@@ -84,6 +89,8 @@ async function loadMe() {
 
 async function startSession() {
   await loadSettings();
+  await loadFamily();
+  initFamily();
   connectLine();
   initChats();
   initCalls();
@@ -96,7 +103,7 @@ export async function signOut(everywhere = false) {
   localSignOut();
 }
 function localSignOut() {
-  stopCalls(); stopChats(); disconnectLine();
+  stopCalls(); stopChats(); disconnectLine(); stopFamily();
   setToken(null); state.me = null; state.chats.clear(); state.msgs.clear(); state.chatsLoaded = false;
   resetSettingsMemory();
   closeModal(); ui.app = null; currentTab = null;
@@ -131,7 +138,7 @@ async function inviteModal(code) {
 
 // ------------------------------------------------------------------ global search (Ctrl+K)
 export function openSearch() {
-  if (!state.me) return;
+  if (!state.me || isManaged()) return;   // Family mode: no global people search
   const inp = h("input", { type: "search", placeholder: "Search chats, people and messages", "aria-label": "Search", autocomplete: "off" });
   const res = h("div", { class: "stack", style: "margin-top:12px", role: "listbox", "aria-label": "Results" });
   let seq = 0;
@@ -202,10 +209,9 @@ document.addEventListener("keydown", (e) => {
 window.addEventListener("hashchange", () => { if (booted) route(); });
 window.addEventListener("focus", () => { if (state.me) pullSettings(); });
 on("signout", (all) => signOut(!!all));
+on("family:mode", () => { if (!state.me) return; ui.app = null; currentTab = null; route(); });   // family mode changed: rebuild the tab bar
 
-if ("serviceWorker" in navigator && location.protocol !== "file:") {
-  addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
-}
+initPwa({ app: "Sonar", toast });   // registers sw.js, shows the update prompt and the Add to Home Screen sheet
 
 (async () => {
   applyTheme();
